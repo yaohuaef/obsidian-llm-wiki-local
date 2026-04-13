@@ -1,10 +1,10 @@
 # obsidian-llm-wiki
 
-**Turn your raw notes into a self-improving, interlinked wiki — powered by a local LLM.**
+**Turn your raw notes into a self-improving, interlinked wiki — powered by an LLM.**
 
 Drop a markdown file into a folder. The pipeline reads it, extracts concepts, and creates or updates wiki articles with the new knowledge. Reject a draft and explain why — the next compile addresses your feedback. Over time your wiki compounds: every note you add (and every draft you review) makes the whole smarter.
 
-**100% local. No cloud, no API keys, no telemetry.** Just [Ollama](https://ollama.com) running on your machine.
+**Flexible deployment.** Run it fully local with [Ollama](https://ollama.com), or use a hosted OpenAI-compatible provider such as OpenRouter.
 
 ---
 
@@ -44,11 +44,11 @@ The wiki lives in Obsidian, so you get the graph view, backlinks, and Dataview q
 - **Wiki health checks** — `olw lint` detects orphans, broken links, stale articles (no LLM needed)
 - **Query your wiki** — `olw query "what is X?"` answers from your published articles
 - **Git safety net** — every auto-action is committed; `olw undo` reverts safely
-- **Offline test suite** — all 322 tests run without Ollama
+- **Offline test suite** — all 322 tests run without a live provider
 
 ---
 
-## Quick start
+## Quick start (OpenRouter + glm-5.1)
 
 ### 1. Install
 
@@ -74,15 +74,18 @@ python install.py
 
 `install.py` detects `uv` or falls back to `pip`, verifies the install, and tells you to run the next step.
 
-### 2. Install and start Ollama
+### 2. Configure your provider
 
 ```bash
-# Install Ollama: https://ollama.com/download
-ollama pull gemma4:e4b      # fast model — analysis and routing
-ollama pull qwen2.5:14b     # heavy model — article writing (optional, 7B+ recommended)
+# Recommended hosted setup
+export OPENROUTER_API_KEY=...
+export OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+export OPENAI_FAST_MODEL=glm-5.1
+export OPENAI_HEAVY_MODEL=glm-5.1
+export OPENAI_MODEL=glm-5.1
 ```
 
-> **Minimal setup:** pull only `gemma4:e4b` and set both `fast` and `heavy` to it in the wizard.
+> If you prefer fully local inference, you can still use Ollama and local models instead.
 
 ### 3. Run the setup wizard
 
@@ -90,25 +93,24 @@ ollama pull qwen2.5:14b     # heavy model — article writing (optional, 7B+ rec
 olw setup
 ```
 
-An interactive wizard configures your Ollama URL, fast and heavy models, and an optional default vault path. Takes ~30 seconds.
+An interactive wizard configures your provider URL, fast and heavy models, and an optional default vault path. Takes ~30 seconds.
 
 ```
 ╭──────────────────────────────────────────────────╮
 │      obsidian-llm-wiki  ·  first run setup       │
 ╰──────────────────────────────────────────────────╯
 
-  Step 1/4  Ollama connection
-    Trying http://localhost:11434 …  ✓ connected
+  Step 1/4  LLM provider connection
+    Trying https://openrouter.ai/api/v1 …  ✓ connected
 
-  Step 2/4  Fast model (analysis · 3–8B recommended)
+  Step 2/4  Fast model (analysis & routing)
     #  Model           Size
-    1  gemma4:e4b      9.6 GB
-    2  phi4-mini       2.5 GB
+    1  glm-5.1         remote
     Select (number or name) [1]: _
   ...
 ```
 
-Settings are saved to `~/.config/olw/config.toml` (Mac/Linux) or `%APPDATA%\olw\config.toml` (Windows).
+Settings are saved to `~/.config/olw/config.toml` (Mac/Linux) or `%APPDATA%\olw\config.toml` (Windows). The field name remains `ollama_url` for backward compatibility, but it stores any provider base URL.
 
 ### 4. Set up your vault
 
@@ -162,14 +164,14 @@ The pipeline has three stages, each using the LLM for a different purpose:
 raw/note.md
     │
     ▼ olw ingest  (or olw run)
-    Fast LLM (3B–8B)
+    Fast LLM / analysis model
     • Reads note
     • Extracts concept names
     • Writes quality score + summary to state.db
     • Creates wiki/sources/Note.md (source summary page)
     │
     ▼ olw compile
-    Heavy LLM (7B–14B)
+    Heavy LLM / synthesis model
     • For each concept: gathers all source notes that mention it
     • Injects rejection feedback from previous reviews into the prompt
     • Writes a wiki article with [[wikilinks]] to related concepts
@@ -327,7 +329,7 @@ After editing `wiki.toml`, no reinstall is needed. Run `olw compile --force` to 
 | `olw setup` | Interactive setup wizard (first run) |
 | `olw init PATH` | Create vault structure and git repo |
 | `olw init PATH --existing` | Adopt an existing Obsidian vault |
-| `olw doctor` | Check Ollama, models, vault structure |
+| `olw doctor` | Check provider connectivity, models, and vault structure |
 | `olw run` | Full pipeline: ingest → compile → lint → [approve] |
 | `olw run --auto-approve` | Full pipeline, publish without review |
 | `olw run --dry-run` | Report what would happen, make no changes |
@@ -367,7 +369,7 @@ All commands accept `--vault PATH` or the env var `OLW_VAULT`.
 | Heavy (article writing) | `qwen2.5:14b`, `llama3.1:8b` | any 7B |
 | Single model (everything) | `llama3.1:8b`, `mistral:7b` | any 7B |
 
-Any [Ollama model](https://ollama.com/library) with JSON format support works. The tool degrades gracefully with smaller models — they produce shorter, simpler articles but the pipeline still functions.
+Any supported model reachable via the configured provider works. Local Ollama models with JSON support also work. Smaller models generally produce shorter, simpler articles, but the pipeline still functions.
 
 ---
 
@@ -382,7 +384,7 @@ Any [Ollama model](https://ollama.com/library) with JSON format support works. T
 
 ## Running the tests
 
-All tests are offline — no Ollama required.
+All tests are offline — no live provider required.
 
 ```bash
 git clone https://github.com/kytmanov/obsidian-llm-wiki-local
@@ -391,7 +393,7 @@ uv sync --group dev
 uv run pytest
 ```
 
-For the full end-to-end smoke test (requires a running Ollama instance):
+For the full end-to-end smoke test (requires a reachable provider endpoint):
 
 ```bash
 OLLAMA_URL=http://localhost:11434 bash scripts/smoke_test.sh

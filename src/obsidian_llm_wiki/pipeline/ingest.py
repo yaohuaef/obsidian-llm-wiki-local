@@ -14,7 +14,7 @@ from pathlib import Path
 
 from ..config import Config
 from ..models import AnalysisResult, RawNoteRecord
-from ..ollama_client import OllamaClient
+from ..llm_client import OllamaClient
 from ..state import StateDB
 from ..structured_output import request_structured
 from ..vault import (

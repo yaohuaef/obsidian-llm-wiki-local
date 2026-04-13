@@ -17,7 +17,7 @@ from pathlib import Path
 from ..config import Config
 from ..indexer import append_log, generate_index
 from ..models import PageSelection, QueryAnswer
-from ..ollama_client import OllamaClient
+from ..llm_client import OllamaClient
 from ..state import StateDB
 from ..structured_output import request_structured
 from ..vault import parse_note, sanitize_filename, write_note

@@ -18,7 +18,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from ..config import Config
-from ..ollama_client import OllamaClient
+from ..llm_client import OllamaClient
 from ..state import StateDB
 
 log = logging.getLogger(__name__)
@@ -212,7 +212,7 @@ def _run_compile(
     dry_run: bool,
 ) -> tuple[list[Path], list[FailureRecord], dict[str, float]]:
     """Run compile_concepts and classify failures by reason."""
-    from ..ollama_client import OllamaError
+    from ..llm_client import OllamaError
     from ..pipeline.compile import compile_concepts
 
     try:

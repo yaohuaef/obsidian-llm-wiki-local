@@ -4,7 +4,7 @@ Global user-level config for olw, stored at:
   - Windows:   %%APPDATA%%\\olw\\config.toml
 
 This is separate from the per-vault wiki.toml. It stores user preferences
-(default vault, Ollama URL, model choices) so commands work without --vault.
+(default vault, provider URL, model choices) so commands work without --vault.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ class GlobalConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     vault: str | None = None
-    ollama_url: str | None = None
+    ollama_url: str | None = None  # backward-compatible field name; stores provider base URL
     fast_model: str | None = None
     heavy_model: str | None = None
 
@@ -72,3 +72,17 @@ def _toml_str(value: str) -> str:
         .replace("\t", "\\t")
     )
     return f'"{escaped}"'
+
+
+def env_model_defaults() -> tuple[str | None, str | None, str | None]:
+    """Return (base_url, fast_model, heavy_model) inferred from env vars."""
+    base = (
+        os.environ.get("OPENROUTER_BASE_URL")
+        or os.environ.get("OPENAI_API_BASE")
+        or os.environ.get("OPENAI_BASE_URL")
+    )
+    if os.environ.get("OPENROUTER_API_KEY") and not base:
+        base = "https://openrouter.ai/api/v1"
+    fast = os.environ.get("OPENAI_FAST_MODEL") or os.environ.get("GPT_FAST_MODEL") or os.environ.get("OPENAI_MODEL") or os.environ.get("GPT_MODEL")
+    heavy = os.environ.get("OPENAI_HEAVY_MODEL") or os.environ.get("GPT_HEAVY_MODEL") or os.environ.get("OPENAI_MODEL") or os.environ.get("GPT_MODEL")
+    return base, fast, heavy

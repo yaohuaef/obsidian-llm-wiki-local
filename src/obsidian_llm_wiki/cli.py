@@ -35,7 +35,7 @@ err_console = Console(stderr=True, style="bold red")
 
 def _load_config(vault_str: str | None, **kwargs):
     from .config import Config
-    from .global_config import load_global_config
+    from .global_config import load_global_config, env_model_defaults
 
     if vault_str is None:
         gcfg = load_global_config()
@@ -115,12 +115,13 @@ def init(vault_path: str, existing: bool, non_interactive: bool):
     # Write or sync wiki.toml from global config
     toml_path = vault / "wiki.toml"
     from .config import default_wiki_toml
-    from .global_config import load_global_config
+    from .global_config import load_global_config, env_model_defaults
 
     gcfg = load_global_config()
-    fast = gcfg.fast_model if gcfg and gcfg.fast_model else "gemma4:e4b"
-    heavy = gcfg.heavy_model if gcfg and gcfg.heavy_model else "qwen2.5:14b"
-    ollama_url = gcfg.ollama_url if gcfg and gcfg.ollama_url else "http://localhost:11434"
+    env_base, env_fast, env_heavy = env_model_defaults()
+    fast = env_fast or (gcfg.fast_model if gcfg and gcfg.fast_model else "gemma4:e4b")
+    heavy = env_heavy or (gcfg.heavy_model if gcfg and gcfg.heavy_model else "qwen2.5:14b")
+    ollama_url = env_base or (gcfg.ollama_url if gcfg and gcfg.ollama_url else "http://localhost:11434")
 
     if not toml_path.exists():
         toml_path.write_text(default_wiki_toml(fast, heavy, ollama_url))
@@ -145,7 +146,7 @@ def init(vault_path: str, existing: bool, non_interactive: bool):
 
 
 def _sync_wiki_toml_models(toml_path: Path, fast: str, heavy: str, ollama_url: str) -> None:
-    """Patch fast/heavy model and Ollama URL in an existing wiki.toml in-place.
+    """Patch fast/heavy model and provider URL in an existing wiki.toml in-place.
 
     Preserves all other settings (pipeline, rag, etc.) so user customisations
     are not lost. Only updates fields that come from global config.
@@ -234,13 +235,14 @@ def _pick_model(
     description: str,
     default_fallback: str,
     connected: bool,
+    force_list: list[dict] | None = None,
 ) -> str:
     """Interactive model selector — shows table if models available, else free-text."""
     console.print()
     console.print(f"  [bold]{step_label}[/bold]  {description}")
 
-    models: list[dict] = []
-    if connected:
+    models: list[dict] = force_list or []
+    if connected and not models:
         models = client.list_models_detailed()
 
     if models:
@@ -277,7 +279,7 @@ def _pick_model(
 @click.option("--non-interactive", is_flag=True, help="Print current config and exit")
 @click.option("--reset", is_flag=True, help="Clear saved config and re-run wizard")
 def setup(non_interactive: bool, reset: bool):
-    """Interactive wizard: configure Ollama URL, models, and default vault."""
+    """Interactive wizard: configure LLM provider URL, models, and default vault."""
     from .global_config import GlobalConfig, load_global_config, save_global_config
     from .ollama_client import OllamaClient
 
@@ -294,7 +296,7 @@ def setup(non_interactive: bool, reset: bool):
         table.add_column("Value")
         table.add_row("Fast model", gcfg.fast_model or "[dim]not set[/dim]")
         table.add_row("Heavy model", gcfg.heavy_model or "[dim]not set[/dim]")
-        table.add_row("Ollama URL", gcfg.ollama_url or "[dim]not set[/dim]")
+        table.add_row("Provider URL", gcfg.ollama_url or "[dim]not set[/dim]")
         table.add_row("Default vault", gcfg.vault or "[dim]not set[/dim]")
         console.print(table)
         return
@@ -323,12 +325,13 @@ def setup(non_interactive: bool, reset: bool):
         )
         console.print()
 
-        # ── Step 1/4 — Ollama connection ──────────────────────────────────────
-        DEFAULT_URL = "http://localhost:11434"
-        console.print("  [bold]Step 1/4[/bold]  Ollama connection")
+        # ── Step 1/4 — LLM provider connection ─────────────────────────────────
+        DEFAULT_URL = "https://openrouter.ai/api/v1"
+        console.print("  [bold]Step 1/4[/bold]  LLM provider connection")
 
         client = OllamaClient(base_url=DEFAULT_URL, timeout=5)
-        connected = client.healthcheck()
+        detected_models = client.list_models_detailed()
+        connected = bool(detected_models) or client.healthcheck()
 
         if connected:
             console.print(f"    Trying {DEFAULT_URL} …  [green]✓ connected[/green]")
@@ -338,11 +341,12 @@ def setup(non_interactive: bool, reset: bool):
                 "    You can still configure manually — run [bold]olw doctor[/bold] later."
             )
 
-        ollama_url = Prompt.ask("    Ollama URL", default=DEFAULT_URL, console=console)
+        ollama_url = Prompt.ask("    Provider URL", default=DEFAULT_URL, console=console)
 
         if ollama_url != DEFAULT_URL:
             client = OllamaClient(base_url=ollama_url, timeout=5)
-            connected = client.healthcheck()
+            detected_models = client.list_models_detailed()
+            connected = bool(detected_models) or client.healthcheck()
             if not connected:
                 console.print(
                     f"    [yellow]Warning:[/yellow] Cannot reach {ollama_url} — continuing anyway."
@@ -353,9 +357,10 @@ def setup(non_interactive: bool, reset: bool):
             console=console,
             client=client,
             step_label="Step 2/4",
-            description="Fast model  [dim](analysis & routing · 3–8B recommended)[/dim]",
-            default_fallback="gemma4:e4b",
+            description="Fast model  [dim](analysis & routing)[/dim]",
+            default_fallback="glm-5.1",
             connected=connected,
+            force_list=detected_models,
         )
 
         # ── Step 3/4 — Heavy model ────────────────────────────────────────────
@@ -363,9 +368,10 @@ def setup(non_interactive: bool, reset: bool):
             console=console,
             client=client,
             step_label="Step 3/4",
-            description="Heavy model  [dim](article writing · 7–14B recommended)[/dim]",
-            default_fallback="qwen2.5:14b",
+            description="Heavy model  [dim](article writing / synthesis)[/dim]",
+            default_fallback="glm-5.1",
             connected=connected,
+            force_list=detected_models,
         )
 
         # ── Step 4/4 — Default vault ──────────────────────────────────────────
@@ -393,7 +399,7 @@ def setup(non_interactive: bool, reset: bool):
             "[green]✓[/green]  Setup complete\n",
             f"  Fast model:   [bold]{fast_model}[/bold]",
             f"  Heavy model:  [bold]{heavy_model}[/bold]",
-            f"  Ollama:       {ollama_url}",
+            f"  Provider:     {ollama_url}",
         ]
         if vault_path:
             summary_lines.append(f"  Vault:        {vault_path}")
@@ -845,7 +851,7 @@ def clean(vault_str, yes):
 @cli.command()
 @click.option("--vault", "vault_str", envvar="OLW_VAULT", default=None)
 def doctor(vault_str):
-    """Check Ollama connection, model availability, and vault health."""
+    """Check provider connection, model availability, and vault health."""
     from .ollama_client import OllamaClient, OllamaError
 
     config = _load_config(vault_str)
@@ -879,8 +885,8 @@ def doctor(vault_str):
         else:
             console.print(f"  [yellow]![/yellow] {name} missing (run [bold]olw init[/bold])")
 
-    # ── Ollama connection ────────────────────────────────────────────────────
-    console.print("\n[bold]Ollama[/bold]")
+    # ── Provider connection ──────────────────────────────────────────────────
+    console.print("\n[bold]LLM provider[/bold]")
     client = OllamaClient(base_url=config.ollama.url, timeout=10)
     try:
         client.require_healthy()
@@ -901,8 +907,7 @@ def doctor(vault_str):
             console.print(f"  [green]✓[/green] {label}: {model_name}")
         else:
             console.print(
-                f"  [yellow]![/yellow] {label}: {model_name} not found — "
-                f"run: [bold]ollama pull {model_name}[/bold]"
+                f"  [yellow]![/yellow] {label}: {model_name} not found in provider model list"
             )
             ok = False
 

@@ -19,11 +19,15 @@ def _toml_quote(value: str) -> str:
 
 
 def default_wiki_toml(
-    fast_model: str = "gemma4:e4b",
-    heavy_model: str = "qwen2.5:14b",
-    ollama_url: str = "http://localhost:11434",
+    fast_model: str = "glm-5.1",
+    heavy_model: str = "glm-5.1",
+    ollama_url: str = "https://openrouter.ai/api/v1",
 ) -> str:
-    """Generate wiki.toml content, optionally pre-filled from global config."""
+    """Generate wiki.toml content, optionally pre-filled from global config.
+
+    The config key remains [ollama] for backward compatibility, but the URL can
+    point to any supported provider endpoint (OpenRouter, OpenAI-compatible, or Ollama).
+    """
     return (
         f"[models]\n"
         f"fast = {_toml_quote(fast_model)}\n"
@@ -45,13 +49,13 @@ def default_wiki_toml(
 
 
 class ModelsConfig(BaseModel):
-    fast: str = "gemma4:e4b"
-    heavy: str = "qwen2.5:14b"
+    fast: str = "glm-5.1"
+    heavy: str = "glm-5.1"
     embed: str = "nomic-embed-text"  # used only when RAG optional dependency is installed
 
 
 class OllamaConfig(BaseModel):
-    url: str = "http://localhost:11434"
+    url: str = "https://openrouter.ai/api/v1"
     timeout: float = 600.0  # seconds; 14B models over network need >5min
     fast_ctx: int = 16384
     heavy_ctx: int = 32768
